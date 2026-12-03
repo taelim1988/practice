@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>땅따먹기</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start;
+    background: #0f172a; color: #e2e8f0;
+    font-family: "Pretendard", "Malgun Gothic", system-ui, sans-serif;
+  }
+  #wrap { width: 100%; max-width: 1100px; padding: 16px; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: 2px; }
+  #timer { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; background: #1e293b; padding: 4px 14px; border-radius: 8px; }
+  #timer.low { color: #f87171; }
+  #main { display: flex; gap: 14px; align-items: flex-start; }
+  #stage { position: relative; flex: 1; min-width: 0; }
+  canvas { width: 100%; height: auto; display: block; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); touch-action: none; }
+  aside { width: 220px; flex-shrink: 0; background: #1e293b; border-radius: 10px; padding: 14px; }
+  aside h2 { margin: 0 0 10px; font-size: 16px; color: #94a3b8; }
+  #board { list-style: none; margin: 0; padding: 0; }
+  #board li { display: flex; align-items: center; gap: 8px; padding: 7px 4px; border-bottom: 1px solid #334155; font-size: 15px; }
+  #board li.me { font-weight: 700; }
+  #board .sw { width: 14px; height: 14px; border-radius: 4px; flex-shrink: 0; }
+  #board .nm { flex: 1; }
+  #board .pc { font-variant-numeric: tabular-nums; }
+  #board li.dead { opacity: .4; }
+  .help { margin-top: 14px; font-size: 13px; line-height: 1.6; color: #94a3b8; }
+  .help b { color: #e2e8f0; }
+  #overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(15,23,42,.78); border-radius: 10px; text-align: center;
+  }
+  #overlay.hidden { display: none; }
+  .card { background: #1e293b; padding: 26px 32px; border-radius: 14px; max-width: 420px; }
+  .card h2 { margin: 0 0 12px; font-size: 28px; }
+  .card p { margin: 6px 0; color: #cbd5e1; line-height: 1.6; }
+  .card ol { text-align: left; margin: 12px auto; padding-left: 22px; }
+  .card button {
+    margin-top: 16px; font-size: 18px; font-weight: 700; padding: 10px 34px; border: 0; border-radius: 10px;
+    background: #3b82f6; color: #fff; cursor: pointer;
+  }
+  .card button:hover { background: #2563eb; }
+  #toast {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.7);
+    padding: 6px 16px; border-radius: 20px; font-weight: 700; opacity: 0; transition: opacity .3s; pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+  #pad { display: none; margin: 12px auto 0; width: 180px; grid-template-columns: repeat(3, 60px); grid-template-rows: repeat(2, 54px); gap: 4px; }
+  #pad button { font-size: 22px; border: 0; border-radius: 10px; background: #334155; color: #fff; }
+  #pad .u { grid-column: 2; } #pad .l { grid-column: 1; grid-row: 2; } #pad .d { grid-column: 2; grid-row: 2; } #pad .r { grid-column: 3; grid-row: 2; }
+  @media (max-width: 760px) {
+    #main { flex-direction: column; }
+    aside { width: 100%; }
+    #pad { display: grid; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header>
+    <h1>🏳️ 땅따먹기</h1>
+    <div id="timer">2:30</div>
+  </header>
+  <div id="main">
+    <div id="stage">
+      <canvas id="c"></canvas>
+      <div id="toast"></div>
+      <div id="overlay">
+        <div class="card" id="card">
+          <h2>땅따먹기</h2>
+          <p>내 땅 밖으로 나가 선을 긋고<br>다시 내 땅으로 돌아오면 둘러싼 땅을 차지해요!</p>
+          <p>⚠️ 선을 긋는 중에 누가 내 선을 밟으면 탈락!<br>상대의 선을 밟으면 상대를 쓰러뜨려요.</p>
+          <p>제한 시간 2분 30초 동안 가장 넓은 땅을 차지하세요.</p>
+          <button id="startBtn">시작하기</button>
+        </div>
+      </div>
+    </div>
+    <aside>
+      <h2>순위 (점유율)</h2>
+      <ol id="board"></ol>
+      <div class="help">
+        <b>이동</b>: 방향키 / WASD<br>
+        <b>일시정지</b>: P 또는 Space<br>
+        모바일: 화면 스와이프<br><br>
+        내 선(옅은 색)을 내가 밟거나 벽에 부딪혀도 탈락해요. 탈락하면 땅을 모두 잃고 2초 뒤 다시 시작해요.
+      </div>
+    </aside>
+  </div>
+  <div id="pad">
+    <button class="u" data-d="up">▲</button>
+    <button class="l" data-d="left">◀</button>
+    <button class="d" data-d="down">▼</button>
+    <button class="r" data-d="right">▶</button>
+  </div>
+</div>
+
+<script>
+const W = 60, H = 40, CELL = 16;
+const TICK = 105;          // ms per move
+const GAME_TIME = 150;     // seconds
+const RESPAWN_MS = 2000;
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+cv.width = W * CELL; cv.height = H * CELL;
+
+const PLAYERS = [
+  { name: '나',     main: '#3b82f6', light: 'rgba(96,165,250,.55)',  dark: '#1e40af' },
+  { name: '빨강이', main: '#ef4444', light: 'rgba(248,113,113,.55)', dark: '#991b1b' },
+  { name: '초록이', main: '#22c55e', light: 'rgba(74,222,128,.55)',  dark: '#166534' },
+  { name: '노랑이', main: '#eab308', light: 'rgba(250,204,21,.55)',  dark: '#854d0e' },
+];
+const DLIST = [[1,0],[-1,0],[0,1],[0,-1]];
+const KEYMAP = {
+  ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right',
+  w:'up', s:'down', a:'left', d:'right', W:'up', S:'down', A:'left', D:'right',
+};
+const DIRV = { up:[0,-1], down:[0,1], left:[-1,0], right:[1,0] };
+
+const idx = (x, y) => y * W + x;
+let owner, trail, players, counts, timeLeft, running = false, paused = false, now = 0, acc = 0, last = 0;
+
+function makePlayer(id) {
+  return { id, bot: id !== 1, x: 0, y: 0, px: 0, py: 0, dx: 0, dy: 0, ndx: 0, ndy: 0,
+           trail: [], alive: false, respawnAt: 0, kills: 0, deaths: 0,
+           ai: { limit: 10, turn: 1 } };
+}
+
+function spawn(p) {
+  const R = 2;
+  for (let t = 0; t < 400; t++) {
+    const x = R + 1 + Math.floor(Math.random() * (W - 2 * R - 2));
+    const y = R + 1 + Math.floor(Math.random() * (H - 2 * R - 2));
+    let ok = true;
+    for (let yy = y - R - 1; yy <= y + R + 1 && ok; yy++)
+      for (let xx = x - R - 1; xx <= x + R + 1; xx++) {
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const i = idx(xx, yy);
+        if (owner[i] || trail[i]) { ok = false; break; }
+      }
+    if (ok || t === 399) {
+      for (let yy = y - R; yy <= y + R; yy++)
+        for (let xx = x - R; xx <= x + R; xx++) owner[idx(xx, yy)] = p.id;
+      p.x = p.px = x; p.y = p.py = y;
+      p.trail = []; p.alive = true;
+      if (p.bot) { const d = DLIST[Math.floor(Math.random() * 4)]; p.dx = p.ndx = d[0]; p.dy = p.ndy = d[1]; }
+      else { p.dx = p.dy = p.ndx = p.ndy = 0; }
+      return;
+    }
+  }
+}
+
+function kill(v, killer) {
+  if (!v.alive) return;
+  v.alive = false; v.deaths++;
+  v.respawnAt = now + RESPAWN_MS;
+  for (let i = 0; i < W * H; i++) {
+    if (owner[i] === v.id) owner[i] = 0;
+    if (trail[i] === v.id) trail[i] = 0;
+  }
+  v.trail = [];
+  if (killer && killer !== v) killer.kills++;
+  if (!v.bot) toast(killer && killer !== v ? `${PLAYERS[killer.id-1].name}에게 당했어요! 💥` : '앗! 탈락했어요 💥');
+  else if (killer && !killer.bot) toast(`${PLAYERS[v.id-1].name}를 쓰러뜨렸어요! 🎉`);
+}
+
+function capture(p) {
+  for (const i of p.trail) { owner[i] = p.id; if (trail[i] === p.id) trail[i] = 0; }
+  p.trail = [];
+  // flood fill from the border over cells not owned by p; unreached cells are enclosed
+  const vis = new Uint8Array(W * H);
+  const q = new Int32Array(W * H);
+  let qh = 0, qt = 0;
+  const push = i => { if (!vis[i] && owner[i] !== p.id) { vis[i] = 1; q[qt++] = i; } };
+  for (let x = 0; x < W; x++) { push(idx(x, 0)); push(idx(x, H - 1)); }
+  for (let y = 0; y < H; y++) { push(idx(0, y)); push(idx(W - 1, y)); }
+  while (qh < qt) {
+    const i = q[qh++], x = i % W, y = (i / W) | 0;
+    if (x > 0) push(i - 1); if (x < W - 1) push(i + 1);
+    if (y > 0) push(i - W); if (y < H - 1) push(i + W);
+  }
+  for (let i = 0; i < W * H; i++) if (!vis[i] && owner[i] !== p.id) owner[i] = p.id;
+  // anyone left with no land while alive is out
+  recount();
+  for (const o of players) if (o !== p && o.alive && counts[o.id] === 0) kill(o, p);
+}
+
+function recount() {
+  counts = [0, 0, 0, 0, 0];
+  for (let i = 0; i < W * H; i++) counts[owner[i]]++;
+}
+
+/* ---------- bot AI ---------- */
+function inBounds(x, y) { return x >= 0 && y >= 0 && x < W && y < H; }
+
+function safeDirs(p) {
+  return DLIST.filter(([dx, dy]) => {
+    if (p.trail.length && dx === -p.dx && dy === -p.dy) return false;
+    const nx = p.x + dx, ny = p.y + dy;
+    if (!inBounds(nx, ny)) return false;
+    return trail[idx(nx, ny)] !== p.id;
+  });
+}
+
+function pathHome(p) {
+  const start = idx(p.x, p.y);
+  const first = new Int8Array(W * H).fill(-1);
+  const dist = new Int16Array(W * H);
+  const q = [start]; first[start] = 9;
+  for (let qh = 0; qh < q.length; qh++) {
+    const i = q[qh], x = i % W, y = (i / W) | 0;
+    if (i !== start && owner[i] === p.id) return { dir: DLIST[first[i]], dist: dist[i] };
+    for (let k = 0; k < 4; k++) {
+      const [dx, dy] = DLIST[k];
+      if (i === start && p.trail.length && dx === -p.dx && dy === -p.dy) continue;
+      const nx = x + dx, ny = y + dy;
+      if (!inBounds(nx, ny)) continue;
+      const j = idx(nx, ny);
+      if (first[j] !== -1 || trail[j] === p.id) continue;
+      first[j] = i === start ? k : first[i];
+      dist[j] = dist[i] + 1;
+      q.push(j);
+    }
+  }
+  return null;
+}
+
+function setDir(p, d) { p.ndx = d[0]; p.ndy = d[1]; }
+
+function botThink(p) {
+  const a = p.ai;
+  const sd = safeDirs(p);
+  if (!sd.length) return;
+  const atHome = owner[idx(p.x, p.y)] === p.id;
+
+  if (atHome && !p.trail.length) {
+    a.limit = 6 + Math.floor(Math.random() * 20);
+    a.turn = Math.random() < 0.5 ? 1 : -1;
+    const straight = sd.find(d => d[0] === p.dx && d[1] === p.dy);
+    if (!straight || Math.random() < 0.12) setDir(p, sd[Math.floor(Math.random() * sd.length)]);
+    return;
+  }
+
+  // attack: enemy trail next to us
+  for (const d of sd) {
+    const t = trail[idx(p.x + d[0], p.y + d[1])];
+    if (t && t !== p.id) { setDir(p, d); return; }
+  }
+
+  const home = pathHome(p);
+  if (!home) { setDir(p, sd[Math.floor(Math.random() * sd.length)]); return; }
+
+  let danger = false;
+  for (const o of players) {
+    if (o === p || !o.alive) continue;
+    for (let k = p.trail.length - 1; k >= Math.max(0, p.trail.length - 30); k -= 3) {
+      const i = p.trail[k];
+      if (Math.abs(o.x - i % W) + Math.abs(o.y - ((i / W) | 0)) < 5) { danger = true; break; }
+    }
+    if (danger) break;
+  }
+
+  if (p.trail.length + home.dist >= a.limit * 2 || p.trail.length >= a.limit || danger) {
+    setDir(p, home.dir); return;
+  }
+
+  // explore: mostly straight, turn in a consistent direction to form loops
+  const straight = sd.find(d => d[0] === p.dx && d[1] === p.dy);
+  if (straight && Math.random() > 0.2) { setDir(p, straight); return; }
+  const turned = a.turn > 0 ? [-p.dy, p.dx] : [p.dy, -p.dx];
+  const t = sd.find(d => d[0] === turned[0] && d[1] === turned[1]);
+  setDir(p, t || straight || sd[0]);
+}
+
+/* ---------- game step ---------- */
+function step() {
+  for (const p of players) {
+    p.px = p.x; p.py = p.y;
+    if (!p.alive) { if (now >= p.respawnAt) spawn(p); continue; }
+    if (p.bot) botThink(p);
+    if (p.ndx || p.ndy) {
+      const reverse = p.ndx === -p.dx && p.ndy === -p.dy;
+      if (!(reverse && p.trail.length)) { p.dx = p.ndx; p.dy = p.ndy; }
+    }
+    if (!p.dx && !p.dy) continue;
+    const nx = p.x + p.dx, ny = p.y + p.dy;
+    if (!inBounds(nx, ny)) {
+      if (p.trail.length) kill(p, null); else { p.dx = p.dy = p.ndx = p.ndy = 0; }
+      continue;
+    }
+    const i = idx(nx, ny);
+    const t = trail[i];
+    if (t === p.id) { kill(p, p); continue; }
+    if (t) kill(players[t - 1], p);
+    p.x = nx; p.y = ny;
+    if (owner[i] === p.id) { if (p.trail.length) capture(p); }
+    else { trail[i] = p.id; p.trail.push(i); }
+  }
+  recount();
+}
+
+/* ---------- rendering ---------- */
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+function draw() {
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = idx(x, y), o = owner[i];
+      if (o) {
+        ctx.fillStyle = PLAYERS[o - 1].main;
+        ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+        if (y === H - 1 || owner[i + W] !== o) {
+          ctx.fillStyle = PLAYERS[o - 1].dark;
+          ctx.fillRect(x * CELL, y * CELL + CELL - 4, CELL, 4);
+        }
+      } else {
+        ctx.fillStyle = (x + y) % 2 ? '#eef2f7' : '#e4e9f0';
+        ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+      }
+      const t = trail[i];
+      if (t) {
+        ctx.fillStyle = PLAYERS[t - 1].light;
+        ctx.fillRect(x * CELL + 2, y * CELL + 2, CELL - 4, CELL - 4);
+      }
+    }
+
+  const k = Math.min(1, acc / TICK);
+  for (const p of players) {
+    if (!p.alive) continue;
+    const c = PLAYERS[p.id - 1];
+    const hx = (p.px + (p.x - p.px) * k) * CELL, hy = (p.py + (p.y - p.py) * k) * CELL;
+    ctx.fillStyle = 'rgba(0,0,0,.25)';
+    roundRect(hx - 1, hy + 2, CELL + 2, CELL + 2, 5); ctx.fill();
+    ctx.fillStyle = c.main; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+    roundRect(hx - 2, hy - 2, CELL + 4, CELL + 4, 5); ctx.fill(); ctx.stroke();
+    // eyes
+    ctx.fillStyle = '#fff';
+    const ex = p.dx * 2, ey = p.dy * 2;
+    ctx.beginPath(); ctx.arc(hx + CELL * .33 + ex, hy + CELL * .42 + ey, 2.6, 0, 7); ctx.arc(hx + CELL * .67 + ex, hy + CELL * .42 + ey, 2.6, 0, 7); ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath(); ctx.arc(hx + CELL * .33 + ex * 1.4, hy + CELL * .42 + ey * 1.4, 1.2, 0, 7); ctx.arc(hx + CELL * .67 + ex * 1.4, hy + CELL * .42 + ey * 1.4, 1.2, 0, 7); ctx.fill();
+    // name tag
+    ctx.font = 'bold 12px "Malgun Gothic", sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(15,23,42,.8)'; ctx.fillStyle = '#fff';
+    ctx.strokeText(c.name, hx + CELL / 2, hy - 7); ctx.fillText(c.name, hx + CELL / 2, hy - 7);
+  }
+
+  const me = players[0];
+  if (running && me.alive && !me.dx && !me.dy) {
+    ctx.font = 'bold 22px "Malgun Gothic", sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(15,23,42,.8)'; ctx.fillStyle = '#fff';
+    ctx.strokeText('방향키를 눌러 출발!', cv.width / 2, cv.height - 24); ctx.fillText('방향키를 눌러 출발!', cv.width / 2, cv.height - 24);
+  }
+  if (paused) {
+    ctx.fillStyle = 'rgba(15,23,42,.55)'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.font = 'bold 40px "Malgun Gothic", sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+    ctx.fillText('일시정지', cv.width / 2, cv.height / 2);
+  }
+}
+
+const boardEl = document.getElementById('board');
+const timerEl = document.getElementById('timer');
+function ranking() {
+  return players.slice().sort((a, b) => counts[b.id] - counts[a.id]);
+}
+function updateUI() {
+  boardEl.innerHTML = ranking().map(p => {
+    const c = PLAYERS[p.id - 1];
+    const pct = (counts[p.id] / (W * H) * 100).toFixed(1);
+    return `<li class="${p.bot ? '' : 'me'} ${p.alive ? '' : 'dead'}"><span class="sw" style="background:${c.main}"></span><span class="nm">${c.name}</span><span class="pc">${pct}%</span></li>`;
+  }).join('');
+  const s = Math.max(0, Math.ceil(timeLeft));
+  timerEl.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  timerEl.classList.toggle('low', s <= 15);
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+/* ---------- flow ---------- */
+const overlay = document.getElementById('overlay');
+const card = document.getElementById('card');
+
+function newGame() {
+  owner = new Uint8Array(W * H);
+  trail = new Uint8Array(W * H);
+  players = [1, 2, 3, 4].map(makePlayer);
+  players.forEach(spawn);
+  recount();
+  timeLeft = GAME_TIME; acc = 0; paused = false; running = true;
+  overlay.classList.add('hidden');
+}
+
+function endGame() {
+  running = false;
+  const r = ranking();
+  const meRank = r.findIndex(p => !p.bot) + 1;
+  const title = meRank === 1 ? '🏆 우승!' : `${meRank}등`;
+  card.innerHTML = `<h2>${title}</h2>
+    <ol>${r.map(p => `<li><b style="color:${PLAYERS[p.id-1].main}">${PLAYERS[p.id-1].name}</b> — ${(counts[p.id] / (W * H) * 100).toFixed(1)}% (쓰러뜨림 ${p.kills} · 탈락 ${p.deaths})</li>`).join('')}</ol>
+    <button id="startBtn">다시 하기</button>`;
+  document.getElementById('startBtn').onclick = newGame;
+  overlay.classList.remove('hidden');
+}
+
+function loop(t) {
+  const dt = Math.min(100, t - (last || t)); last = t;
+  if (running && !paused) {
+    now += dt; acc += dt; timeLeft -= dt / 1000;
+    while (acc >= TICK) { step(); acc -= TICK; }
+    if (timeLeft <= 0) { timeLeft = 0; endGame(); }
+  }
+  if (players) { draw(); updateUI(); }
+  requestAnimationFrame(loop);
+}
+
+function steer(name) {
+  const me = players && players[0];
+  if (!me || !running || paused) return;
+  const [dx, dy] = DIRV[name];
+  me.ndx = dx; me.ndy = dy;
+}
+
+addEventListener('keydown', e => {
+  if (KEYMAP[e.key]) { steer(KEYMAP[e.key]); e.preventDefault(); }
+  else if ((e.key === 'p' || e.key === 'P' || e.key === ' ') && running) { paused = !paused; e.preventDefault(); }
+  else if (e.key === 'Enter' && !running) newGame();
+});
+
+let touchStart = null;
+cv.addEventListener('touchstart', e => { const t = e.touches[0]; touchStart = [t.clientX, t.clientY]; e.preventDefault(); }, { passive: false });
+cv.addEventListener('touchmove', e => {
+  if (!touchStart) return;
+  const t = e.touches[0], dx = t.clientX - touchStart[0], dy = t.clientY - touchStart[1];
+  if (Math.max(Math.abs(dx), Math.abs(dy)) > 20) {
+    steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+    touchStart = [t.clientX, t.clientY];
+  }
+  e.preventDefault();
+}, { passive: false });
+document.querySelectorAll('#pad button').forEach(b => b.addEventListener('pointerdown', () => steer(b.dataset.d)));
+document.getElementById('startBtn').onclick = newGame;
+
+// background preview before start
+owner = new Uint8Array(W * H); trail = new Uint8Array(W * H);
+players = [1, 2, 3, 4].map(makePlayer); players.forEach(spawn); recount(); timeLeft = GAME_TIME;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
